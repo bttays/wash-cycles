@@ -1,0 +1,271 @@
+import * as E from "./engine.js";
+
+const KEY = "washcycles.v1";
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const safeUrl = (u) => (/^https?:\/\//i.test(u || "") ? u : "#");
+
+// ---------- storage ----------
+const store = (() => {
+  let data = { products: [], profile: { ...E.STANDARD_PROFILE }, hasProfile: false };
+  try { const raw = JSON.parse(localStorage.getItem(KEY)); if (raw) data = { ...data, ...raw }; } catch {}
+  return {
+    get: () => data,
+    save() { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch {} },
+  };
+})();
+
+let suggestions = [];
+fetch("suggestions.json").then((r) => r.json()).then((j) => { suggestions = j; render(); }).catch(() => {});
+
+// ---------- state ----------
+const ui = {
+  tab: "check",
+  detailId: null,
+  draft: { name: "", category: "conditioner", touched: false, ingredients: "", result: null, saved: false, message: "", busy: false },
+  quiz: null,
+  confirmDelete: false,
+};
+
+const analysisOf = (p) => E.analyze(p.ingredients, p.category, store.get().profile);
+const sugAnalysis = (s) => E.analyze(s.ingredients, s.category, store.get().profile);
+const sugName = (s) => `${s.brand} ${s.name}`;
+
+// ---------- views ----------
+const ICONS = {
+  check: '<path d="M5 13l4 4L19 7"/><circle cx="12" cy="12" r="10"/>',
+  products: '<path d="M8 6h12M8 12h12M8 18h12M3 6h.01M3 12h.01M3 18h.01"/>',
+  foryou: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 17l.7 1.8L21.5 19.5l-1.8.7L19 22l-.7-1.8-1.8-.7 1.8-.7z"/>',
+  hair: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/>',
+};
+function tabsHTML() {
+  const t = [["check", "Check"], ["products", "My Products"], ["foryou", "For You"], ["hair", "My Hair"]];
+  return t.map(([id, label]) => `<button data-action="tab" data-tab="${id}" ${ui.tab === id ? 'aria-current="page"' : ""}><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[id]}</svg>${label}</button>`).join("");
+}
+
+function resultHTML(r, { showProtein = true } = {}) {
+  const prof = store.get();
+  const mark = ["\u2713", "!", "\u2715"][r.verdict];
+  let h = `<div class="verdict v${r.verdict}" role="status"><span aria-hidden="true">${mark}</span> ${E.VERDICT_TITLE[r.verdict]}</div><div class="card">`;
+  if (r.stages.length) {
+    h += r.stages.map((s) => `<p style="margin:0 0 8px"><strong>Works for ${E.STAGES[s].title}</strong><br><span class="muted">${E.STAGES[s].blurb}</span></p>`).join("");
+  } else if (r.verdict !== E.VERDICT.notApproved && !["cleanser", "conditioner", "deepConditioner"].includes(r.category)) {
+    h += `<p class="muted" style="margin:0">Fine to use on any wash day.</p>`;
+  }
+  h += `<p class="muted small" style="margin:8px 0 0">${prof.hasProfile ? `Judged for ${esc(E.profileSummary(prof.profile))}.` : "Take the quiz on the My Hair tab to judge this for your hair."}</p></div>`;
+  if (showProtein && r.verdict === E.VERDICT.approved) {
+    h += `<h2>Protein</h2><div class="card"><strong>${E.PROTEIN_TITLE[r.proteinLevel]}</strong><br><span class="muted">${r.proteinLevel === 0 ? "No protein ingredients found." : esc(r.proteinIngredients.join(", "))}</span></div>`;
+  }
+  if (r.findings.length) {
+    h += `<h2>Why</h2><div class="card">${r.findings.map((f) => `<div class="finding"><strong>${esc(f.ingredient)}</strong><br><span class="muted">${esc(f.reason)}</span></div>`).join("")}</div>`;
+  }
+  if (r.notes.length) h += `<h2>Notes</h2><div class="card">${r.notes.map((n) => `<p style="margin:0 0 6px">${esc(n)}</p>`).join("")}</div>`;
+  return h;
+}
+
+const catOptions = (sel) => Object.entries(E.CATEGORIES).map(([k, v]) => `<option value="${k}" ${k === sel ? "selected" : ""}>${v}</option>`).join("");
+
+function checkView() {
+  const d = ui.draft;
+  let h = `<h1>Wash Cycles</h1><div class="card">
+    <label for="name">Product name</label><input type="text" id="name" data-field="name" value="${esc(d.name)}" autocomplete="off">
+    <label for="cat">Type</label><select id="cat" data-field="category">${catOptions(d.category)}</select>
+    <label for="ing">Ingredients</label>
+    <textarea id="ing" data-field="ingredients" placeholder="Paste the ingredient list">${esc(d.ingredients)}</textarea>
+    <div class="row"><label class="btn secondary" style="margin:0">Read label photo (beta)<input type="file" accept="image/*" data-action="photo" hidden></label></div>
+    <p class="muted small" style="margin:8px 0 0">Tip: on iPhone you can also touch and hold the ingredient text in a photo, tap Copy, and paste it here.</p>
+    <button class="block" data-action="check">Check product</button></div>`;
+  if (d.busy) h += `<p class="muted">${esc(d.message || "Working…")}</p>`;
+  else if (d.message) h += `<p class="muted">${esc(d.message)}</p>`;
+  if (d.result) {
+    h += `<h2>Verdict</h2>${resultHTML(d.result)}`;
+    h += d.saved
+      ? `<div class="card"><strong style="color:var(--ok)">\u2713 Saved to My Products</strong></div>`
+      : `<button class="block secondary" data-action="save">Save to My Products</button>`;
+  }
+  h += `<p class="muted small" style="margin-top:24px">Unofficial helper, not medical advice. Product formulas change, so always check the label on your bottle.</p>`;
+  return h;
+}
+
+function groupProducts() {
+  const g = { wash0: [], wash1: [], wash23: [], any: [], no: [] };
+  for (const p of store.get().products) {
+    const a = analysisOf(p);
+    if (a.verdict === E.VERDICT.notApproved) { g.no.push(p); continue; }
+    if (!a.stages.length) g.any.push(p);
+    for (const s of a.stages) g[s].push(p);
+  }
+  return g;
+}
+
+function productsView() {
+  const prods = store.get().products;
+  if (ui.detailId) {
+    const p = prods.find((x) => x.id === ui.detailId);
+    if (!p) { ui.detailId = null; return productsView(); }
+    const a = analysisOf(p);
+    return `<button class="back" data-action="back">\u2039 My Products</button>
+      <div class="card"><label for="pname">Name</label><input type="text" id="pname" data-field="pname" value="${esc(p.name)}">
+      <label for="pcat">Type</label><select id="pcat" data-field="pcat">${catOptions(p.category)}</select></div>
+      <h2>Verdict</h2>${resultHTML(a)}
+      ${p.link ? `<p><a href="${esc(safeUrl(p.link))}" target="_blank" rel="noopener noreferrer">Open product page</a></p>` : ""}
+      <h2>Ingredients</h2><div class="card small">${esc(p.ingredients)}</div>
+      <button class="block secondary" data-action="delete" style="color:var(--bad)">${ui.confirmDelete ? "Tap again to delete" : "Delete product"}</button>`;
+  }
+  let h = `<h1>My Products</h1>`;
+  if (!prods.length) return h + `<div class="card"><strong>No products yet</strong><p class="muted">Check a product, then tap Save to My Products. They'll be sorted by wash here.</p></div>`;
+  const g = groupProducts();
+  const titles = { wash0: "Wash 0", wash1: "Wash 1", wash23: "Wash 2 / 3", any: "Any wash day", no: "Not approved" };
+  for (const k of ["wash0", "wash1", "wash23", "any", "no"]) {
+    if (!g[k].length) continue;
+    h += `<h2>${titles[k]}</h2><div class="card">${g[k].map((p) => {
+      const a = analysisOf(p);
+      const prot = a.verdict === 0 && a.proteinLevel > 0 ? ` \u00b7 Protein: ${E.PROTEIN_TITLE[a.proteinLevel]}` : "";
+      return `<div class="item"><button class="main" data-action="open" data-id="${p.id}"><span class="dot v${a.verdict}" aria-label="${E.VERDICT_TITLE[a.verdict]}"></span><span><span class="t">${esc(p.name)}</span><span class="muted small">${E.CATEGORIES[p.category]}${prot}</span></span></button></div>`;
+    }).join("")}</div>`;
+  }
+  return h;
+}
+
+function sugRow(s) {
+  const a = sugAnalysis(s);
+  const saved = store.get().products.some((p) => p.name === sugName(s));
+  return `<div class="item"><span><span class="t">${esc(sugName(s))}</span><br><span class="muted small">${esc(s.size || "")}${s.size ? " \u00b7 " : ""}Protein: ${E.PROTEIN_TITLE[a.proteinLevel]}</span></span>
+    <span class="row" style="margin:0"><a class="btn secondary" style="padding:8px 12px" href="${esc(safeUrl(s.sourceURL))}" target="_blank" rel="noopener noreferrer" aria-label="Open source page">\u2197</a>
+    <button style="padding:8px 14px" data-action="addsug" data-id="${s.id}" ${saved ? "disabled" : ""}>${saved ? "Saved" : "Save"}</button></span></div>`;
+}
+
+function forYouView() {
+  const { profile, hasProfile, products } = store.get();
+  const summaries = products.map((p) => { const a = analysisOf(p); return { name: p.name, category: p.category, stages: a.stages, verdict: a.verdict }; });
+  let h = `<h1>For You</h1>`;
+  if (!hasProfile) h += `<div class="card muted">Take the hair quiz on the My Hair tab to tune these to your hair.</div>`;
+  for (const r of E.recommend(profile, summaries)) {
+    h += `<div class="card"><strong>${esc(r.title)}</strong><p class="muted" style="margin:4px 0 0">${esc(r.detail)}</p>`;
+    if (r.category) {
+      const matches = suggestions.filter((s) => s.category === r.category && (() => { const a = sugAnalysis(s); return a.verdict === 0 && a.stages.includes(r.stage); })());
+      h += matches.map(sugRow).join("");
+    }
+    if (r.searchQuery) {
+      const q = encodeURIComponent(r.searchQuery);
+      h += `<div class="row"><a class="btn secondary" target="_blank" rel="noopener noreferrer" href="https://www.walmart.com/search?q=${q}">Search Walmart</a><a class="btn secondary" target="_blank" rel="noopener noreferrer" href="https://www.target.com/s?searchTerm=${q}">Search Target</a></div>
+        <p class="muted small" style="margin:6px 0 0">Open a product, copy its ingredients, and paste them on the Check tab.</p>`;
+    }
+    h += `</div>`;
+  }
+  const extras = suggestions.filter((s) => ["heatProtectant", "styler", "leaveIn"].includes(s.category) && sugAnalysis(s).verdict === 0);
+  if (extras.length) h += `<h2>Styling products that pass</h2><div class="card">${extras.map(sugRow).join("")}<p class="muted small" style="margin:8px 0 0">Ingredient lists were copied from store pages. Formulas change, so check the label.</p></div>`;
+  return h;
+}
+
+const seg = (name, opts, val, col = false) => `<div class="seg ${col ? "col" : ""}">${opts.map(([v, l]) => `<label><input type="radio" name="${name}" value="${v}" data-field="q-${name}" ${val === v ? "checked" : ""}><span>${l}</span></label>`).join("")}</div>`;
+
+function hairView() {
+  if (!ui.quiz) ui.quiz = { ...store.get().profile };
+  const q = ui.quiz;
+  const tol = E.TOLERANCE_TEXT[E.weightTolerance(q)], pro = E.PROTEIN_TEXT[E.proteinNeed(q)];
+  const same = store.get().hasProfile && JSON.stringify(q) === JSON.stringify(store.get().profile);
+  return `<h1>My Hair</h1>
+  <div class="card"><label>Thickness of a single strand</label>${seg("thickness", [["fine", "Fine"], ["medium", "Medium"], ["thick", "Thick"]], q.thickness)}
+    <p class="muted small">Fine strands are thin and weigh down easily. Thick strands are wiry and can take more.</p></div>
+  <div class="card"><label>Porosity</label>${seg("porosity", [["low", "Low"], ["normal", "Normal"], ["high", "High"]], q.porosity)}
+    <p class="muted small">Low: water beads up and products sit on top. High: hair soaks up water fast and dries fast.</p></div>
+  <div class="card"><label>Scalp</label>${seg("scalp", [["dry", "Dry"], ["normal", "Normal"], ["oily", "Oily"]], q.scalp)}
+    <label class="check"><input type="checkbox" data-field="q-weighed" ${q.oftenWeighedDown ? "checked" : ""}> Products often leave my hair limp or greasy</label></div>
+  <div class="card"><label>Stretch test: gently stretch a wet strand</label>${seg("stretch", [["returns", "Stretches a little, then bounces back"], ["mushy", "Stretches a lot and stays stretched (gummy)"], ["snaps", "Snaps or breaks quickly"]], q.stretch, true)}
+    <label class="check"><input type="checkbox" data-field="q-treated" ${q.chemicallyTreated ? "checked" : ""}> My hair is bleached, coloured or heat-damaged</label></div>
+  <h2>Your results</h2><div class="card"><p class="muted" style="margin:0 0 8px">${esc(E.profileSummary(q))}</p>
+    <p style="margin:0 0 8px"><strong>How much richness it takes: ${tol[0]}</strong><br><span class="muted">${tol[1]}</span></p>
+    <p style="margin:0"><strong>Protein: ${pro[0]}</strong><br><span class="muted">${pro[1]}</span></p></div>
+  <button class="block" data-action="saveprofile" ${same ? "disabled" : ""}>${store.get().hasProfile ? "Update my results" : "Save my results"}</button>
+  <p class="muted small">Saving re-checks every product in My Products against your hair.</p>`;
+}
+
+function render() {
+  const app = document.getElementById("app");
+  const scroll = window.scrollY;
+  app.innerHTML = { check: checkView, products: productsView, foryou: forYouView, hair: hairView }[ui.tab]();
+  document.getElementById("tabs").innerHTML = tabsHTML();
+  window.scrollTo(0, scroll);
+}
+
+// ---------- actions ----------
+function loadTesseract() {
+  if (window.Tesseract) return Promise.resolve();
+  return new Promise((res, rej) => {
+    const s = document.createElement("script");
+    s.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";
+    s.onload = res; s.onerror = () => rej(new Error("load"));
+    document.head.appendChild(s);
+  });
+}
+
+async function readPhoto(file) {
+  const d = ui.draft;
+  d.busy = true; d.message = "Loading the label reader (first time only)…"; render();
+  try {
+    await loadTesseract();
+    const { data } = await window.Tesseract.recognize(file, "eng", {
+      logger: (m) => { if (m.status === "recognizing text") { d.message = `Reading label… ${Math.round(m.progress * 100)}%`; const el = document.querySelector("#app > p.muted"); if (el) el.textContent = d.message; } },
+    });
+    d.ingredients = data.text.replace(/\s*\n\s*/g, " ").trim();
+    d.message = d.ingredients ? "Read from the photo. Check it over, fix any mistakes, then tap Check product." : "Couldn't read any text. Try a sharper, closer photo of the ingredient list.";
+    d.result = null;
+  } catch {
+    d.message = "The label reader couldn't load (it needs an internet connection). Paste the ingredients instead.";
+  }
+  d.busy = false; render();
+}
+
+document.addEventListener("click", (e) => {
+  const el = e.target.closest("[data-action]");
+  if (!el) return;
+  const a = el.dataset.action, d = ui.draft, st = store.get();
+  if (a === "tab") { ui.tab = el.dataset.tab; ui.detailId = null; ui.confirmDelete = false; ui.quiz = null; render(); window.scrollTo(0, 0); }
+  else if (a === "check") {
+    if (!d.ingredients.trim()) { d.message = "Paste an ingredient list first."; d.result = null; }
+    else { d.result = E.analyze(d.ingredients, d.category, st.profile); d.saved = false; d.message = ""; }
+    render();
+  } else if (a === "save") {
+    st.products.unshift({ id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()), name: d.name.trim() || "Untitled product", category: d.category, ingredients: d.ingredients, link: null });
+    store.save(); d.saved = true; render();
+  } else if (a === "open") { ui.detailId = el.dataset.id; ui.confirmDelete = false; render(); window.scrollTo(0, 0); }
+  else if (a === "back") { ui.detailId = null; ui.confirmDelete = false; render(); }
+  else if (a === "delete") {
+    if (!ui.confirmDelete) { ui.confirmDelete = true; render(); return; }
+    st.products = st.products.filter((p) => p.id !== ui.detailId); store.save(); ui.detailId = null; ui.confirmDelete = false; render();
+  } else if (a === "addsug") {
+    const s = suggestions.find((x) => String(x.id) === el.dataset.id);
+    if (s && !st.products.some((p) => p.name === sugName(s))) {
+      st.products.unshift({ id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()), name: sugName(s), category: s.category, ingredients: s.ingredients, link: s.sourceURL });
+      store.save(); render();
+    }
+  } else if (a === "saveprofile") { st.profile = { ...ui.quiz }; st.hasProfile = true; store.save(); render(); }
+});
+
+document.addEventListener("input", (e) => {
+  const f = e.target.dataset.field, d = ui.draft, st = store.get();
+  if (!f) return;
+  if (f === "name") { d.name = e.target.value; if (!d.touched) { d.category = E.inferCategory(d.name); const sel = document.getElementById("cat"); if (sel) sel.value = d.category; } }
+  else if (f === "ingredients") d.ingredients = e.target.value;
+  else if (f === "pname" || f === "pcat") {
+    const p = st.products.find((x) => x.id === ui.detailId);
+    if (p) { if (f === "pname") p.name = e.target.value; else { p.category = e.target.value; store.save(); render(); return; } store.save(); }
+  }
+});
+
+document.addEventListener("change", (e) => {
+  const f = e.target.dataset.field, a = e.target.dataset.action, d = ui.draft;
+  if (a === "photo" && e.target.files[0]) { readPhoto(e.target.files[0]); e.target.value = ""; return; }
+  if (!f) return;
+  if (f === "category") { d.category = e.target.value; d.touched = true; d.result = null; render(); }
+  else if (f.startsWith("q-")) {
+    const q = ui.quiz;
+    if (f === "q-weighed") q.oftenWeighedDown = e.target.checked;
+    else if (f === "q-treated") q.chemicallyTreated = e.target.checked;
+    else q[f.slice(2)] = e.target.value;
+    render();
+  }
+});
+
+render();
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});

@@ -1,7 +1,7 @@
 // Offline support and updates.
 // VERSION is stamped by release.mjs, so this file changes whenever the site changes.
 // That is what tells a phone a new version exists.
-const VERSION = "f74608143b";
+const VERSION = "93a0864d81";
 const CACHE = "washcycles-" + VERSION;
 const FILES = ["./", "index.html", "styles.css", "app.js", "engine.js", "guides.js", "tour.js", "version.js", "suggestions.json",
   "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png", "icons/favicon-32.png"];

@@ -158,11 +158,14 @@ export function proteinLevelForScore(score) {
   return 4;
 }
 
-export function analyze(raw, category, profile = STANDARD_PROFILE) {
-  return analyzeList(parseIngredients(raw), category, profile);
+/** Product names that say "this is a reset shampoo". Ingredients alone can't always show it. */
+export const RESET_NAME = /chelat|clarif|detox|build.?up|deep[ -]?clean|reset|hard water/i;
+
+export function analyze(raw, category, profile = STANDARD_PROFILE, name = "") {
+  return analyzeList(parseIngredients(raw), category, profile, name);
 }
 
-export function analyzeList(ingredients, category, profile = STANDARD_PROFILE) {
+export function analyzeList(ingredients, category, profile = STANDARD_PROFILE, name = "") {
   const findings = [];
   const notes = [];
   const tier = tiers(category, weightTolerance(profile));
@@ -215,11 +218,14 @@ export function analyzeList(ingredients, category, profile = STANDARD_PROFILE) {
   let stages = [];
   if (verdict !== VERDICT.notApproved) {
     if (category === "cleanser") {
-      if (chelatorTop) stages.push("wash0");
+      const namedReset = RESET_NAME.test(name || "");
+      if (chelatorTop || namedReset) stages.push("wash0");
       if (hasSulfate) stages.push("wash1");
       if (!stages.length) stages.push("wash23");
       if (hasSulfate) notes.push("Contains sulfates, so it belongs in Wash 1 only.");
       if (chelatorTop) notes.push("Chelating agent high on the list, so it works as a Wash 0 reset.");
+      else if (namedReset) notes.push("The name says it's a clarifying or chelating shampoo, so it works as a Wash 0 reset.");
+      if (!chelatorTop && !namedReset && chelatorCount === 1) notes.push("Has a chelating ingredient, but low on the list. If this is your reset shampoo, change the wash on its page.");
     } else if (category === "conditioner") stages = ["wash23"];
     else if (category === "deepConditioner") stages = ["wash1"];
   }
@@ -326,7 +332,11 @@ export function productsForWash(wash, analysedProducts) {
   const stage = productStage(wash);
   return WASH_SLOTS[wash].map(([category, label]) => ({
     label,
-    items: analysedProducts.filter((p) => p.category === category && p.verdict !== VERDICT.notApproved && p.stages.includes(stage)),
+    items: analysedProducts.filter((p) => {
+      const conditionerLike = ["conditioner", "deepConditioner"];
+      const fits = p.category === category || (p.overridden && conditionerLike.includes(p.category) && conditionerLike.includes(category));
+      return fits && p.verdict !== VERDICT.notApproved && p.stages.includes(stage);
+    }),
   }));
 }
 

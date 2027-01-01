@@ -100,6 +100,7 @@ export const GUIDES = [
       ] },
       { h: "Protein level" },
       { p: "Approved products also show how much protein they have, from None to High, based on protein ingredients and how high they are on the list." },
+      { tip: "The app's wash suggestion is only a starting point. Open any saved product and tick the washes you want it used for. Your choice wins. Shampoos with \"clarifying\" or \"chelating\" in the name are offered as Wash 0 too." },
       { h: "Judged for your hair" },
       { p: "Take the hair quiz and the verdicts adjust. Fine, easily weighed-down hair gets stricter limits on oils. Thick or dry hair gets looser ones." },
     ],

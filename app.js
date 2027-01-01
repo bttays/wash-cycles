@@ -36,7 +36,11 @@ const ui = {
   confirmDelete: false,
 };
 
-const analysisOf = (p) => E.analyze(p.ingredients, p.category, store.get().profile);
+// A product's own wash choice (stageOverride) beats the app's suggestion.
+const analysisOf = (p) => {
+  const a = E.analyze(p.ingredients, p.category, store.get().profile, p.name);
+  return Array.isArray(p.stageOverride) ? { ...a, autoStages: a.stages, stages: p.stageOverride, overridden: true } : a;
+};
 const sugAnalysis = (s) => E.analyze(s.ingredients, s.category, store.get().profile);
 const sugName = (s) => `${s.brand} ${s.name}`;
 
@@ -116,6 +120,15 @@ function groupProducts() {
   return g;
 }
 
+const STAGE_CHOICES = [["wash0", "Wash 0 (chelating / clarifying)"], ["wash1", "Wash 1"], ["wash23", "Wash 2 / 3"]];
+const stageLabel = (list) => (list.length ? list.map((s) => E.STAGES[s].title).join(" and ") : "any wash day");
+function stageChooserHTML(p, a) {
+  const auto = a.overridden ? a.autoStages : a.stages;
+  return `<h2>Which wash?</h2><div class="card" data-tour="stage-choice">
+    <p class="muted small" style="margin:0 0 8px">${a.overridden ? `You chose: <strong>${esc(stageLabel(a.stages))}</strong>. The app suggested ${esc(stageLabel(auto))}.` : `The app suggests: <strong>${esc(stageLabel(auto))}</strong>. Tick different washes if you know better.`}</p>
+    ${STAGE_CHOICES.map(([k, l]) => `<label class="check"><input type="checkbox" data-field="pstage" data-stage="${k}" ${a.stages.includes(k) ? "checked" : ""}> ${l}</label>`).join("")}
+    ${a.overridden ? `<button class="secondary" data-action="stage-auto" style="margin-top:8px">Let the app decide</button>` : ""}</div>`;
+}
 function productsView() {
   const prods = store.get().products;
   if (ui.detailId) {
@@ -125,6 +138,7 @@ function productsView() {
     return `<button class="back" data-action="back">\u2039 My Products</button>
       <div class="card"><label for="pname">Name</label><input type="text" id="pname" data-field="pname" value="${esc(p.name)}">
       <label for="pcat">Type</label><select id="pcat" data-field="pcat">${catOptions(p.category)}</select></div>
+      ${stageChooserHTML(p, a)}
       <h2>Verdict</h2>${resultHTML(a)}
       ${p.link ? `<p><a href="${esc(safeUrl(p.link))}" target="_blank" rel="noopener noreferrer">Open product page</a></p>` : ""}
       <h2>Ingredients</h2><div class="card small">${esc(p.ingredients)}</div>
@@ -317,7 +331,7 @@ const EXAMPLES = {
 function runExample(kind) {
   const ex = EXAMPLES[kind], d = ui.draft;
   Object.assign(d, { name: ex.name, category: ex.category, touched: true, ingredients: ex.ingredients, message: "", saved: false });
-  d.result = E.analyze(d.ingredients, d.category, store.get().profile);
+  d.result = E.analyze(d.ingredients, d.category, store.get().profile, d.name);
   ui.tab = "check"; render();
 }
 const tourHooks = {
@@ -360,7 +374,7 @@ document.addEventListener("click", (e) => {
   if (a === "tab") { ui.tab = el.dataset.tab; ui.detailId = null; ui.guideId = null; ui.confirmDelete = false; ui.quiz = null; ui.washMsg = null; render(); window.scrollTo(0, 0); }
   else if (a === "check") {
     if (!d.ingredients.trim()) { d.message = "Paste an ingredient list first."; d.result = null; }
-    else { d.result = E.analyze(d.ingredients, d.category, st.profile); d.saved = false; d.message = ""; }
+    else { d.result = E.analyze(d.ingredients, d.category, st.profile, d.name); d.saved = false; d.message = ""; }
     render();
   } else if (a === "save") {
     st.products.unshift({ id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()), name: d.name.trim() || "Untitled product", category: d.category, ingredients: d.ingredients, link: null });
@@ -376,6 +390,7 @@ document.addEventListener("click", (e) => {
   } else if (a === "del-wash") {
     st.washes = (st.washes || []).filter((w) => w.id !== el.dataset.id); store.save(); ui.washMsg = null; render();
   } else if (a === "toggle-washes") { ui.showAllWashes = !ui.showAllWashes; render(); }
+  else if (a === "stage-auto") { const p = st.products.find((x) => x.id === ui.detailId); if (p) { delete p.stageOverride; store.save(); } render(); }
   else if (a === "feel") { st.hairCheck = el.dataset.kind === "fine" ? null : { kind: el.dataset.kind, date: E.dateKey() }; store.save(); render(); }
   else if (a === "tour") startTour(el.dataset.id, tourHooks);
   else if (a === "example-pass") runExample("pass");
@@ -415,6 +430,15 @@ document.addEventListener("change", (e) => {
   const f = e.target.dataset.field, a = e.target.dataset.action, d = ui.draft;
   if (a === "photo" && e.target.files[0]) { readPhoto(e.target.files[0]); e.target.value = ""; return; }
   if (!f) return;
+  if (f === "pstage") {
+    const p = store.get().products.find((x) => x.id === ui.detailId);
+    if (p) {
+      const boxes = [...document.querySelectorAll('[data-field="pstage"]')];
+      p.stageOverride = boxes.filter((b) => b.checked).map((b) => b.dataset.stage);
+      store.save(); render();
+    }
+    return;
+  }
   if (f === "category") { d.category = e.target.value; d.touched = true; d.result = null; saveDraft(); render(); }
   else if (f.startsWith("q-")) {
     const q = ui.quiz;

@@ -115,3 +115,15 @@ if (process.argv[2] !== "parity") {
   assert.equal(n(mo.use), "BE"); assert.equal(n(mo.pause), "C");
   console.log("hair check-in tests passed");
 }
+
+{
+  const sulf = "Water, Sodium Lauryl Sulfate, Cocamidopropyl Betaine, Glycerin, Fragrance, Citric Acid, Disodium EDTA";
+  assert.deepEqual(E.analyze(sulf, "cleanser").stages, ["wash1"], "one low chelator, no name: Wash 1 only");
+  assert.deepEqual(E.analyze(sulf, "cleanser", E.STANDARD_PROFILE, "Clarifying Shampoo").stages, ["wash0", "wash1"]);
+  assert.deepEqual(E.analyze(sulf, "cleanser", E.STANDARD_PROFILE, "Hard Water Chelating Wash").stages, ["wash0", "wash1"]);
+  assert.deepEqual(E.analyze("Water, Cocamidopropyl Betaine, Glycerin, Panthenol", "cleanser", E.STANDARD_PROFILE, "Detox Shampoo").stages, ["wash0"]);
+  assert.deepEqual(E.analyze("Water, Cetearyl Alcohol, Glycerin, Panthenol", "conditioner", E.STANDARD_PROFILE, "Clarifying Conditioner").stages, ["wash23"], "name only affects shampoos");
+  const ov = [{ name: "X", category: "conditioner", verdict: 0, stages: ["wash1"], overridden: true }];
+  assert.equal(E.productsForWash("wash1", ov)[1].items.length, 1, "overridden conditioner can fill the deep conditioner slot");
+  console.log("wash 0 detection + override tests passed");
+}

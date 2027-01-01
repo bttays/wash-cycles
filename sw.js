@@ -1,6 +1,6 @@
 // Offline support: cache the app shell, serve it first, refresh in the background.
-const CACHE = "washcycles-v2";
-const FILES = ["./", "index.html", "styles.css", "app.js", "engine.js", "suggestions.json", "manifest.webmanifest",
+const CACHE = "washcycles-v3";
+const FILES = ["./", "index.html", "styles.css", "app.js", "engine.js", "guides.js", "tour.js", "suggestions.json", "manifest.webmanifest",
   "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png", "icons/favicon-32.png"];
 
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())); });

@@ -1,4 +1,6 @@
 import * as E from "./engine.js";
+import { GUIDES, GLOSSARY } from "./guides.js";
+import { startTour, endTour, TOURS } from "./tour.js";
 
 const KEY = "washcycles.v1";
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -21,6 +23,7 @@ fetch("suggestions.json").then((r) => r.json()).then((j) => { suggestions = j; r
 const ui = {
   tab: "check",
   detailId: null,
+  guideId: null,
   draft: { name: "", category: "conditioner", touched: false, ingredients: "", result: null, saved: false, message: "", busy: false },
   quiz: null,
   confirmDelete: false,
@@ -35,28 +38,30 @@ const ICONS = {
   check: '<path d="M5 13l4 4L19 7"/><circle cx="12" cy="12" r="10"/>',
   products: '<path d="M8 6h12M8 12h12M8 18h12M3 6h.01M3 12h.01M3 18h.01"/>',
   foryou: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 17l.7 1.8L21.5 19.5l-1.8.7L19 22l-.7-1.8-1.8-.7 1.8-.7z"/>',
+  guide: '<path d="M4 5a2 2 0 012-2h13v15H6a2 2 0 00-2 2z"/><path d="M4 20a2 2 0 012-2h13v3H6a2 2 0 01-2-1z"/><path d="M9 8h6"/>',
   hair: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/>',
 };
 function tabsHTML() {
-  const t = [["check", "Check"], ["products", "My Products"], ["foryou", "For You"], ["hair", "My Hair"]];
+  const t = [["check", "Check"], ["products", "My Products"], ["foryou", "For You"], ["hair", "My Hair"], ["guide", "Guide"]];
   return t.map(([id, label]) => `<button data-action="tab" data-tab="${id}" ${ui.tab === id ? 'aria-current="page"' : ""}><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[id]}</svg>${label}</button>`).join("");
 }
 
 function resultHTML(r, { showProtein = true } = {}) {
   const prof = store.get();
   const mark = ["\u2713", "!", "\u2715"][r.verdict];
-  let h = `<div class="verdict v${r.verdict}" role="status"><span aria-hidden="true">${mark}</span> ${E.VERDICT_TITLE[r.verdict]}</div><div class="card">`;
+  let h = `<div class="verdict v${r.verdict}" role="status"><span aria-hidden="true">${mark}</span> ${E.VERDICT_TITLE[r.verdict]}</div><div class="card stage-card">`;
   if (r.stages.length) {
     h += r.stages.map((s) => `<p style="margin:0 0 8px"><strong>Works for ${E.STAGES[s].title}</strong><br><span class="muted">${E.STAGES[s].blurb}</span></p>`).join("");
   } else if (r.verdict !== E.VERDICT.notApproved && !["cleanser", "conditioner", "deepConditioner"].includes(r.category)) {
     h += `<p class="muted" style="margin:0">Fine to use on any wash day.</p>`;
   }
-  h += `<p class="muted small" style="margin:8px 0 0">${prof.hasProfile ? `Judged for ${esc(E.profileSummary(prof.profile))}.` : "Take the quiz on the My Hair tab to judge this for your hair."}</p></div>`;
+  h += `<p class="muted small" style="margin:8px 0 0">${prof.hasProfile ? `Judged for ${esc(E.profileSummary(prof.profile))}.` : "Take the quiz on the My Hair tab to judge this for your hair."}</p>
+    <p class="small" style="margin:8px 0 0"><button class="linkbtn" data-action="guide" data-id="verdicts">What does this mean?</button></p></div>`;
   if (showProtein && r.verdict === E.VERDICT.approved) {
-    h += `<h2>Protein</h2><div class="card"><strong>${E.PROTEIN_TITLE[r.proteinLevel]}</strong><br><span class="muted">${r.proteinLevel === 0 ? "No protein ingredients found." : esc(r.proteinIngredients.join(", "))}</span></div>`;
+    h += `<h2>Protein</h2><div class="card protein-card"><strong>${E.PROTEIN_TITLE[r.proteinLevel]}</strong><br><span class="muted">${r.proteinLevel === 0 ? "No protein ingredients found." : esc(r.proteinIngredients.join(", "))}</span></div>`;
   }
   if (r.findings.length) {
-    h += `<h2>Why</h2><div class="card">${r.findings.map((f) => `<div class="finding"><strong>${esc(f.ingredient)}</strong><br><span class="muted">${esc(f.reason)}</span></div>`).join("")}</div>`;
+    h += `<h2>Why</h2><div class="card why-card">${r.findings.map((f) => `<div class="finding"><strong>${esc(f.ingredient)}</strong><br><span class="muted">${esc(f.reason)}</span></div>`).join("")}</div>`;
   }
   if (r.notes.length) h += `<h2>Notes</h2><div class="card">${r.notes.map((n) => `<p style="margin:0 0 6px">${esc(n)}</p>`).join("")}</div>`;
   return h;
@@ -66,14 +71,18 @@ const catOptions = (sel) => Object.entries(E.CATEGORIES).map(([k, v]) => `<optio
 
 function checkView() {
   const d = ui.draft;
-  let h = `<h1>Wash Cycles</h1><div class="card">
+  let h = `<h1>Wash Cycles</h1>`;
+  if (!store.get().seenTour) h += `<div class="card banner"><strong>New here?</strong><p class="muted" style="margin:4px 0 0">Take a one-minute tour to see how it works.</p><div class="row"><button data-action="tour" data-id="welcome">Start the tour</button><button class="secondary" data-action="dismiss-banner">Not now</button></div></div>`;
+  h += `<div class="card">
     <label for="name">Product name</label><input type="text" id="name" data-field="name" value="${esc(d.name)}" autocomplete="off">
     <label for="cat">Type</label><select id="cat" data-field="category">${catOptions(d.category)}</select>
     <label for="ing">Ingredients</label>
     <textarea id="ing" data-field="ingredients" placeholder="Paste the ingredient list">${esc(d.ingredients)}</textarea>
-    <div class="row"><label class="btn secondary" style="margin:0">Read label photo (beta)<input type="file" accept="image/*" data-action="photo" hidden></label></div>
+    <div class="row"><label class="btn secondary photo-btn" style="margin:0">Read label photo (beta)<input type="file" accept="image/*" data-action="photo" hidden></label></div>
     <p class="muted small" style="margin:8px 0 0">Tip: on iPhone you can also touch and hold the ingredient text in a photo, tap Copy, and paste it here.</p>
-    <button class="block" data-action="check">Check product</button></div>`;
+    <button class="block" data-action="check">Check product</button>
+    <p class="muted small" style="margin:12px 0 4px">Just exploring? Try an example:</p>
+    <div class="row" style="margin-top:0"><button class="secondary" data-action="example-pass">A product that passes</button><button class="secondary" data-action="example-fail">One that doesn't</button></div></div>`;
   if (d.busy) h += `<p class="muted">${esc(d.message || "Working…")}</p>`;
   else if (d.message) h += `<p class="muted">${esc(d.message)}</p>`;
   if (d.result) {
@@ -117,19 +126,20 @@ function productsView() {
   const titles = { wash0: "Wash 0", wash1: "Wash 1", wash23: "Wash 2 / 3", any: "Any wash day", no: "Not approved" };
   for (const k of ["wash0", "wash1", "wash23", "any", "no"]) {
     if (!g[k].length) continue;
-    h += `<h2>${titles[k]}</h2><div class="card">${g[k].map((p) => {
+    const first = !h.includes('data-tour="first-group"');
+    h += `<h2 ${first ? 'data-tour="first-group"' : ""}>${titles[k]}</h2><div class="card">${g[k].map((p, idx) => {
       const a = analysisOf(p);
       const prot = a.verdict === 0 && a.proteinLevel > 0 ? ` \u00b7 Protein: ${E.PROTEIN_TITLE[a.proteinLevel]}` : "";
-      return `<div class="item"><button class="main" data-action="open" data-id="${p.id}"><span class="dot v${a.verdict}" aria-label="${E.VERDICT_TITLE[a.verdict]}"></span><span><span class="t">${esc(p.name)}</span><span class="muted small">${E.CATEGORIES[p.category]}${prot}</span></span></button></div>`;
+      return `<div class="item"><button class="main" data-action="open" data-id="${p.id}" ${idx === 0 && first ? 'data-tour="first-product"' : ""}><span class="dot v${a.verdict}" aria-label="${E.VERDICT_TITLE[a.verdict]}"></span><span><span class="t">${esc(p.name)}</span><span class="muted small">${E.CATEGORIES[p.category]}${prot}</span></span></button></div>`;
     }).join("")}</div>`;
   }
   return h;
 }
 
-function sugRow(s) {
+function sugRow(s, tourMark = false) {
   const a = sugAnalysis(s);
   const saved = store.get().products.some((p) => p.name === sugName(s));
-  return `<div class="item"><span><span class="t">${esc(sugName(s))}</span><br><span class="muted small">${esc(s.size || "")}${s.size ? " \u00b7 " : ""}Protein: ${E.PROTEIN_TITLE[a.proteinLevel]}</span></span>
+  return `<div class="item" ${tourMark ? 'data-tour="first-suggestion"' : ""}><span><span class="t">${esc(sugName(s))}</span><br><span class="muted small">${esc(s.size || "")}${s.size ? " \u00b7 " : ""}Protein: ${E.PROTEIN_TITLE[a.proteinLevel]}</span></span>
     <span class="row" style="margin:0"><a class="btn secondary" style="padding:8px 12px" href="${esc(safeUrl(s.sourceURL))}" target="_blank" rel="noopener noreferrer" aria-label="Open source page">\u2197</a>
     <button style="padding:8px 14px" data-action="addsug" data-id="${s.id}" ${saved ? "disabled" : ""}>${saved ? "Saved" : "Save"}</button></span></div>`;
 }
@@ -139,18 +149,20 @@ function forYouView() {
   const summaries = products.map((p) => { const a = analysisOf(p); return { name: p.name, category: p.category, stages: a.stages, verdict: a.verdict }; });
   let h = `<h1>For You</h1>`;
   if (!hasProfile) h += `<div class="card muted">Take the hair quiz on the My Hair tab to tune these to your hair.</div>`;
+  let ri = 0;
   for (const r of E.recommend(profile, summaries)) {
-    h += `<div class="card"><strong>${esc(r.title)}</strong><p class="muted" style="margin:4px 0 0">${esc(r.detail)}</p>`;
+    h += `<div class="card" ${ri === 0 ? 'data-tour="first-rec"' : ""}><strong>${esc(r.title)}</strong><p class="muted" style="margin:4px 0 0">${esc(r.detail)}</p>`;
     if (r.category) {
       const matches = suggestions.filter((s) => s.category === r.category && (() => { const a = sugAnalysis(s); return a.verdict === 0 && a.stages.includes(r.stage); })());
-      h += matches.map(sugRow).join("");
+      h += matches.map((s, mi) => sugRow(s, !h.includes('data-tour="first-suggestion"') && mi === 0)).join("");
     }
     if (r.searchQuery) {
       const q = encodeURIComponent(r.searchQuery);
-      h += `<div class="row"><a class="btn secondary" target="_blank" rel="noopener noreferrer" href="https://www.walmart.com/search?q=${q}">Search Walmart</a><a class="btn secondary" target="_blank" rel="noopener noreferrer" href="https://www.target.com/s?searchTerm=${q}">Search Target</a></div>
+      h += `<div class="row" ${!h.includes('data-tour="first-search"') ? 'data-tour="first-search"' : ""}><a class="btn secondary" target="_blank" rel="noopener noreferrer" href="https://www.walmart.com/search?q=${q}">Search Walmart</a><a class="btn secondary" target="_blank" rel="noopener noreferrer" href="https://www.target.com/s?searchTerm=${q}">Search Target</a></div>
         <p class="muted small" style="margin:6px 0 0">Open a product, copy its ingredients, and paste them on the Check tab.</p>`;
     }
     h += `</div>`;
+    ri++;
   }
   const extras = suggestions.filter((s) => ["heatProtectant", "styler", "leaveIn"].includes(s.category) && sugAnalysis(s).verdict === 0);
   if (extras.length) h += `<h2>Styling products that pass</h2><div class="card">${extras.map(sugRow).join("")}<p class="muted small" style="margin:8px 0 0">Ingredient lists were copied from store pages. Formulas change, so check the label.</p></div>`;
@@ -165,30 +177,75 @@ function hairView() {
   const tol = E.TOLERANCE_TEXT[E.weightTolerance(q)], pro = E.PROTEIN_TEXT[E.proteinNeed(q)];
   const same = store.get().hasProfile && JSON.stringify(q) === JSON.stringify(store.get().profile);
   return `<h1>My Hair</h1>
-  <div class="card"><label>Thickness of a single strand</label>${seg("thickness", [["fine", "Fine"], ["medium", "Medium"], ["thick", "Thick"]], q.thickness)}
+  <div class="card" data-tour="quiz-strand"><label>Thickness of a single strand</label>${seg("thickness", [["fine", "Fine"], ["medium", "Medium"], ["thick", "Thick"]], q.thickness)}
     <p class="muted small">Fine strands are thin and weigh down easily. Thick strands are wiry and can take more.</p></div>
-  <div class="card"><label>Porosity</label>${seg("porosity", [["low", "Low"], ["normal", "Normal"], ["high", "High"]], q.porosity)}
+  <div class="card" data-tour="quiz-porosity"><label>Porosity</label>${seg("porosity", [["low", "Low"], ["normal", "Normal"], ["high", "High"]], q.porosity)}
     <p class="muted small">Low: water beads up and products sit on top. High: hair soaks up water fast and dries fast.</p></div>
-  <div class="card"><label>Scalp</label>${seg("scalp", [["dry", "Dry"], ["normal", "Normal"], ["oily", "Oily"]], q.scalp)}
+  <div class="card" data-tour="quiz-scalp"><label>Scalp</label>${seg("scalp", [["dry", "Dry"], ["normal", "Normal"], ["oily", "Oily"]], q.scalp)}
     <label class="check"><input type="checkbox" data-field="q-weighed" ${q.oftenWeighedDown ? "checked" : ""}> Products often leave my hair limp or greasy</label></div>
-  <div class="card"><label>Stretch test: gently stretch a wet strand</label>${seg("stretch", [["returns", "Stretches a little, then bounces back"], ["mushy", "Stretches a lot and stays stretched (gummy)"], ["snaps", "Snaps or breaks quickly"]], q.stretch, true)}
+  <div class="card" data-tour="quiz-stretch"><label>Stretch test: gently stretch a wet strand</label>${seg("stretch", [["returns", "Stretches a little, then bounces back"], ["mushy", "Stretches a lot and stays stretched (gummy)"], ["snaps", "Snaps or breaks quickly"]], q.stretch, true)}
     <label class="check"><input type="checkbox" data-field="q-treated" ${q.chemicallyTreated ? "checked" : ""}> My hair is bleached, coloured or heat-damaged</label></div>
-  <h2>Your results</h2><div class="card"><p class="muted" style="margin:0 0 8px">${esc(E.profileSummary(q))}</p>
+  <h2>Your results</h2><div class="card" data-tour="quiz-results"><p class="muted" style="margin:0 0 8px">${esc(E.profileSummary(q))}</p>
     <p style="margin:0 0 8px"><strong>How much richness it takes: ${tol[0]}</strong><br><span class="muted">${tol[1]}</span></p>
     <p style="margin:0"><strong>Protein: ${pro[0]}</strong><br><span class="muted">${pro[1]}</span></p></div>
   <button class="block" data-action="saveprofile" ${same ? "disabled" : ""}>${store.get().hasProfile ? "Update my results" : "Save my results"}</button>
   <p class="muted small">Saving re-checks every product in My Products against your hair.</p>`;
 }
 
+function blocksHTML(blocks) {
+  return blocks.map((b) => {
+    if (b.h) return `<h2>${esc(b.h)}</h2>`;
+    if (b.p) return `<p>${esc(b.p)}</p>`;
+    if (b.ul) return `<ul>${b.ul.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
+    if (b.ol) return `<ol>${b.ol.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>`;
+    if (b.tip) return `<div class="note tip"><strong>Tip</strong> ${esc(b.tip)}</div>`;
+    if (b.warn) return `<div class="note warn"><strong>Note</strong> ${esc(b.warn)}</div>`;
+    return "";
+  }).join("");
+}
+
+function guideView() {
+  if (ui.guideId) {
+    const g = GUIDES.find((x) => x.id === ui.guideId);
+    if (g) {
+      const i = GUIDES.indexOf(g), next = GUIDES[i + 1];
+      return `<button class="back" data-action="guide-back">\u2039 Guide</button><article class="prose"><h1>${esc(g.title)}</h1>${blocksHTML(g.blocks)}</article>
+        ${g.tour ? `<button class="block" data-action="tour" data-id="${g.tour}">Take the tour</button>` : ""}
+        ${next ? `<button class="block secondary" data-action="guide" data-id="${next.id}">Next: ${esc(next.title)}</button>` : ""}`;
+    }
+  }
+  let h = `<h1>Guide</h1><h2>Tours</h2><div class="card">${Object.entries(TOURS).map(([id, t]) => `<div class="item"><span><span class="t">${esc(t.title)}</span><br><span class="muted small">${esc(t.minutes)}</span></span><button style="padding:8px 14px" data-action="tour" data-id="${id}">Start</button></div>`).join("")}</div>`;
+  h += `<h2>How-to guides</h2><div class="card">${GUIDES.map((g) => `<div class="item"><button class="main" data-action="guide" data-id="${g.id}"><span><span class="t">${esc(g.title)}</span><span class="muted small">${esc(g.summary)}</span></span></button><span aria-hidden="true" class="muted">\u203a</span></div>`).join("")}</div>`;
+  h += `<h2>Glossary</h2><div class="card"><dl class="gloss">${GLOSSARY.map(([t, d]) => `<dt>${esc(t)}</dt><dd>${esc(d)}</dd>`).join("")}</dl></div>`;
+  h += `<p class="muted small">Unofficial helper, not medical advice.</p>`;
+  return h;
+}
+
 function render() {
   const app = document.getElementById("app");
   const scroll = window.scrollY;
-  app.innerHTML = { check: checkView, products: productsView, foryou: forYouView, hair: hairView }[ui.tab]();
+  app.innerHTML = { check: checkView, products: productsView, foryou: forYouView, hair: hairView, guide: guideView }[ui.tab]();
   document.getElementById("tabs").innerHTML = tabsHTML();
   window.scrollTo(0, scroll);
 }
 
 // ---------- actions ----------
+const EXAMPLES = {
+  pass: { name: "Example: gentle conditioner", category: "conditioner", ingredients: "Water, Cetearyl Alcohol, Glycerin, Behentrimonium Chloride, Panthenol, Hydrolyzed Rice Protein, Phenoxyethanol, Fragrance" },
+  fail: { name: "Example: smoothing conditioner", category: "conditioner", ingredients: "Water, Cetearyl Alcohol, Dimethicone, Glycerin, Behentrimonium Chloride, Shea Butter, Fragrance" },
+};
+function runExample(kind) {
+  const ex = EXAMPLES[kind], d = ui.draft;
+  Object.assign(d, { name: ex.name, category: ex.category, touched: true, ingredients: ex.ingredients, message: "", saved: false });
+  d.result = E.analyze(d.ingredients, d.category, store.get().profile);
+  ui.tab = "check"; render();
+}
+const tourHooks = {
+  getTab: () => ui.tab,
+  goTab: (t) => { ui.tab = t; ui.detailId = null; ui.guideId = null; ui.quiz = null; render(); window.scrollTo(0, 0); },
+  run: (name) => runExample(name === "example-fail" ? "fail" : "pass"),
+  onEnd: () => { store.get().seenTour = true; store.save(); render(); },
+};
 function loadTesseract() {
   if (window.Tesseract) return Promise.resolve();
   return new Promise((res, rej) => {
@@ -220,7 +277,7 @@ document.addEventListener("click", (e) => {
   const el = e.target.closest("[data-action]");
   if (!el) return;
   const a = el.dataset.action, d = ui.draft, st = store.get();
-  if (a === "tab") { ui.tab = el.dataset.tab; ui.detailId = null; ui.confirmDelete = false; ui.quiz = null; render(); window.scrollTo(0, 0); }
+  if (a === "tab") { ui.tab = el.dataset.tab; ui.detailId = null; ui.guideId = null; ui.confirmDelete = false; ui.quiz = null; render(); window.scrollTo(0, 0); }
   else if (a === "check") {
     if (!d.ingredients.trim()) { d.message = "Paste an ingredient list first."; d.result = null; }
     else { d.result = E.analyze(d.ingredients, d.category, st.profile); d.saved = false; d.message = ""; }
@@ -228,7 +285,13 @@ document.addEventListener("click", (e) => {
   } else if (a === "save") {
     st.products.unshift({ id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()), name: d.name.trim() || "Untitled product", category: d.category, ingredients: d.ingredients, link: null });
     store.save(); d.saved = true; render();
-  } else if (a === "open") { ui.detailId = el.dataset.id; ui.confirmDelete = false; render(); window.scrollTo(0, 0); }
+  } else if (a === "tour") startTour(el.dataset.id, tourHooks);
+  else if (a === "example-pass") runExample("pass");
+  else if (a === "example-fail") runExample("fail");
+  else if (a === "dismiss-banner") { st.seenTour = true; store.save(); render(); }
+  else if (a === "guide") { ui.tab = "guide"; ui.guideId = el.dataset.id; render(); window.scrollTo(0, 0); }
+  else if (a === "guide-back") { ui.guideId = null; render(); window.scrollTo(0, 0); }
+  else if (a === "open") { ui.detailId = el.dataset.id; ui.confirmDelete = false; render(); window.scrollTo(0, 0); }
   else if (a === "back") { ui.detailId = null; ui.confirmDelete = false; render(); }
   else if (a === "delete") {
     if (!ui.confirmDelete) { ui.confirmDelete = true; render(); return; }

@@ -56,3 +56,19 @@ if (process.argv[2] === "parity") {
     console.log(`${E.VERDICT_TITLE[r.verdict]} | ${r.stages.map((s) => E.STAGES[s].title).join(",")} | prot ${E.PROTEIN_TITLE[r.proteinLevel]} | ${p.brand} ${p.name}`);
   }
 } else console.log(`${n} engine tests passed`);
+
+// Guides and tours are well-formed
+if (process.argv[2] !== "parity") {
+  const { GUIDES, GLOSSARY } = await import("./guides.js");
+  const { TOURS } = await import("./tour.js");
+  const ids = new Set();
+  for (const g of GUIDES) {
+    assert.ok(g.id && g.title && g.summary && g.blocks.length, `guide ${g.id}`);
+    assert.ok(!ids.has(g.id), `duplicate guide ${g.id}`); ids.add(g.id);
+    if (g.tour) assert.ok(TOURS[g.tour], `guide ${g.id} points at missing tour ${g.tour}`);
+  }
+  assert.ok(ids.has("verdicts"), "verdicts guide exists (linked from results)");
+  for (const [id, t] of Object.entries(TOURS)) for (const s of t.steps) assert.ok(s.title && s.text, `tour ${id} step`);
+  assert.ok(GLOSSARY.every(([t, d]) => t && d));
+  console.log(`${GUIDES.length} guides, ${Object.keys(TOURS).length} tours, ${GLOSSARY.length} glossary terms OK`);
+}

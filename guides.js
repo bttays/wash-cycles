@@ -1,0 +1,170 @@
+// How-to guides in plain language. Blocks: {h}, {p}, {ul:[...]}, {ol:[...]}, {tip}, {warn}.
+// Terms that should link to the glossary are plain text here; the glossary is shown at the end of the Guide tab.
+
+export const GUIDES = [
+  {
+    id: "cycle",
+    title: "Start here: the 3-wash cycle",
+    summary: "What the cycle is and how to rotate through it.",
+    blocks: [
+      { p: "Instead of washing your hair the same way every time, you rotate through three kinds of wash. Each one does a different job, so your hair gets cleaned, conditioned and now and then fully reset." },
+      { h: "The order" },
+      { ol: [
+        "Wash 1: a sulfate shampoo (a stronger cleanse) plus a deep conditioner.",
+        "Wash 2: a gentle shampoo plus a conditioner.",
+        "Wash 3: the same as Wash 2.",
+        "Then go back to Wash 1 and repeat.",
+      ] },
+      { h: "Wash 0: the occasional reset" },
+      { p: "Every couple of months, swap in a chelating shampoo. It removes mineral build-up from hard water and leftover product. After Wash 0, skip straight to Wash 2, because the reset has already done Wash 1's job." },
+      { h: "How often to wash" },
+      { p: "A good starting point is once a week, or twice if you really need to. Washing more is fine, but your hair may get greasier and you'll need to adjust the cycle to suit it. As you get to know your hair, you might stretch it out or shorten it." },
+      { tip: "Example: Sunday is Wash 1, next Sunday is Wash 2, the Sunday after is Wash 3, then back to Wash 1. Every couple of months, make one Sunday a Wash 0." },
+    ],
+  },
+  {
+    id: "washes",
+    title: "How to do each wash",
+    summary: "Step by step for Wash 0, 1 and 2/3.",
+    blocks: [
+      { h: "Wash 1: sulfate shampoo + deep conditioner" },
+      { ol: [
+        "Wet your hair thoroughly.",
+        "Massage shampoo into your scalp with your fingertips (not your nails). The suds that run down are enough for the lengths.",
+        "Rinse well.",
+        "Smooth deep conditioner through the mid-lengths and ends. Leave it on for the time on the label, usually a few minutes.",
+        "Rinse and style as usual.",
+      ] },
+      { h: "Wash 2 and 3: gentle cleanse + conditioner" },
+      { ol: [
+        "Wet your hair. Use a sulfate-free, gentle shampoo on your scalp and rinse.",
+        "Apply a light conditioner from the mid-lengths to the ends.",
+        "Rinse well and style.",
+      ] },
+      { h: "Wash 0: chelating reset" },
+      { ol: [
+        "Follow the directions on the bottle. Chelating shampoos are strong, so don't use them every wash.",
+        "Focus on the scalp and rinse thoroughly.",
+        "Condition well afterwards, since this wash can leave hair feeling dry.",
+        "Your next wash is Wash 2.",
+      ] },
+      { warn: "If your scalp is very itchy, sore or flaky, or you notice more hair loss than usual, check with a doctor or pharmacist. This app is not medical advice." },
+    ],
+  },
+  {
+    id: "labels",
+    title: "How to read an ingredient label",
+    summary: "What to look for and why the order matters.",
+    blocks: [
+      { h: "The order tells you the amounts" },
+      { p: "Ingredients are listed from the most to the least. The first five or so make up most of the product. Water is usually first, and that's normal. Something near the very end is only a tiny amount." },
+      { h: "Where to find the list" },
+      { ul: ["On the back of the bottle or box.", "On the product's web page, usually under 'Ingredients' or 'Details'.", "Copy the text, or take a photo of the label, and paste it into the Check tab."] },
+      { h: "Red flags this app looks for" },
+      { ul: [
+        "Silicones: names ending in -cone, -conol or -siloxane (dimethicone, amodimethicone, cyclopentasiloxane). They coat hair and build up.",
+        "Petroleum ingredients: mineral oil, paraffinum liquidum, petrolatum.",
+        "Waxes: beeswax, candelilla, carnauba, lanolin.",
+        "Sulfates in anything other than a shampoo.",
+        "Drying alcohols near the top: alcohol denat., SD alcohol, isopropyl alcohol.",
+        "Heavy butters and oils high on the list: shea, cocoa, mango, coconut, castor, olive, avocado.",
+      ] },
+      { h: "Things that look scary but are fine" },
+      { ul: [
+        "Cetyl, cetearyl and stearyl alcohol are 'fatty alcohols'. They soften hair and are not drying.",
+        "Glycerin, panthenol and behentrimonium chloride are common, gentle conditioning ingredients.",
+        "Fragrance, preservatives and plant extracts are not build-up problems.",
+      ] },
+      { tip: "A heavy oil or butter is only a problem when it's high on the list. The same ingredient near the end is a tiny amount, and the app treats it that way." },
+    ],
+  },
+  {
+    id: "verdicts",
+    title: "What the verdicts mean",
+    summary: "Approved, caution, not approved, and the wash it fits.",
+    blocks: [
+      { ul: [
+        "Approved: no build-up ingredients found. It's a good choice.",
+        "Use with caution: nothing serious, but something may weigh hair down, such as an oil fairly high on the list. Fine hair should be more careful.",
+        "Not approved: it has an ingredient the method avoids, such as a silicone, or a heavy butter near the top. The 'Why' section names the ingredient.",
+      ] },
+      { h: "Which wash it fits" },
+      { ul: [
+        "Shampoos with sulfates go in Wash 1.",
+        "Shampoos with chelating agents go in Wash 0.",
+        "Gentle sulfate-free shampoos and light conditioners go in Wash 2/3.",
+        "Deep conditioners and masks go in Wash 1.",
+        "Heat protectants, mousses, gels and leave-ins can be used on any wash day. They just get a verdict.",
+      ] },
+      { h: "Protein level" },
+      { p: "Approved products also show how much protein they have, from None to High, based on protein ingredients and how high they are on the list." },
+      { h: "Judged for your hair" },
+      { p: "Take the hair quiz and the verdicts adjust. Fine, easily weighed-down hair gets stricter limits on oils. Thick or dry hair gets looser ones." },
+    ],
+  },
+  {
+    id: "quiz",
+    title: "How to answer the hair quiz",
+    summary: "Thickness, porosity, scalp and the stretch test.",
+    blocks: [
+      { h: "Strand thickness" },
+      { p: "Roll one strand between your fingers. If you can barely feel it, it's fine. If it feels wiry or coarse, it's thick. Most people are in between (medium)." },
+      { h: "Porosity" },
+      { ul: ["Low: water tends to bead up on clean hair, and products seem to sit on top. It takes a long time to dry.", "High: hair soaks up water fast, dries fast and often frizzes. Common with bleached or heat-damaged hair."] },
+      { h: "The stretch test" },
+      { ol: [
+        "Take a clean, wet strand.",
+        "Hold it at both ends and pull gently.",
+        "Bounces back after a little stretch: balanced.",
+        "Stretches a lot and stays stretched (gummy): it could use protein.",
+        "Snaps quickly: it's dry or brittle and needs moisture first.",
+      ] },
+      { p: "Your answers set how much richness your hair can take (Low, Medium or High) and whether to lean towards moisture or protein. You can retake the quiz any time and your saved products will be re-checked." },
+    ],
+  },
+  {
+    id: "protein",
+    title: "Protein and moisture: the basics",
+    summary: "Why balance matters and how the app helps.",
+    blocks: [
+      { p: "Hair needs a balance. Protein helps strengthen hair. Moisture keeps it soft and flexible. Too much protein can leave hair stiff and brittle. Too little can leave it limp or gummy." },
+      { ul: [
+        "Protein ingredients include hydrolyzed wheat, soy, rice or silk protein, keratin, collagen and amino acids.",
+        "If you aren't sure you need protein, don't add extra. Start with moisture and see how your hair feels.",
+        "The app shows each approved product's protein level so you can pick what suits you.",
+      ] },
+    ],
+  },
+  {
+    id: "start",
+    title: "Using the app in 5 steps",
+    summary: "The quickest way to get going.",
+    tour: "welcome",
+    blocks: [
+      { ol: [
+        "Take the hair quiz on the My Hair tab so verdicts fit your hair.",
+        "Find a product's ingredient list and paste it into the Check tab, or take a photo of the label.",
+        "Pick the product type, tap Check product, and read the verdict.",
+        "Tap Save to put approved products in My Products, sorted by wash.",
+        "Open For You to see what your routine is missing and products that fit.",
+      ] },
+    ],
+  },
+];
+
+export const GLOSSARY = [
+  ["Chelating", "Removing mineral build-up (like hard-water minerals) from hair. A chelating shampoo does this."],
+  ["Clarifying", "A deep clean that removes product build-up and oil. Stronger than a normal shampoo."],
+  ["Sulfate", "A strong cleansing ingredient (like sodium lauryl sulfate). Used in Wash 1 shampoos only."],
+  ["Silicone", "A coating ingredient that makes hair feel smooth but builds up. Names often end in -cone or -siloxane."],
+  ["Water-soluble silicone", "A type that rinses out more easily, often with PEG or PPG in the name. The app marks it 'caution'."],
+  ["Build-up", "Layers of product that stop moisture getting in and can leave hair limp or dull."],
+  ["Fatty alcohol", "Cetyl, cetearyl and stearyl alcohol. They soften hair and are not drying."],
+  ["Drying alcohol", "Alcohol denat. or isopropyl alcohol high on the list. They can dry hair out."],
+  ["Co-wash", "Washing with conditioner only. This routine doesn't use it."],
+  ["Deep conditioner", "A richer conditioner or mask you leave on for a few minutes."],
+  ["Porosity", "How easily your hair takes in and loses water."],
+  ["Protein level", "How much protein a product has (None, Trace, Low, Medium, High)."],
+  ["Weight tolerance", "How much richness (oils, butters) your hair can take before it feels weighed down."],
+  ["INCI", "The standard names used on ingredient lists, such as 'Aqua' for water."],
+];

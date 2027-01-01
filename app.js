@@ -9,7 +9,7 @@ const safeUrl = (u) => (/^https?:\/\//i.test(u || "") ? u : "#");
 
 // ---------- storage ----------
 const store = (() => {
-  let data = { products: [], profile: { ...E.STANDARD_PROFILE }, hasProfile: false };
+  let data = { products: [], profile: { ...E.STANDARD_PROFILE }, hasProfile: false, washes: [], hairCheck: null };
   try { const raw = JSON.parse(localStorage.getItem(KEY)); if (raw) data = { ...data, ...raw }; } catch {}
   return {
     get: () => data,
@@ -25,7 +25,10 @@ fetch("suggestions.json").then((r) => r.json()).then((j) => { suggestions = j; r
 
 // ---------- state ----------
 const ui = {
-  tab: "check",
+  tab: (store.get().washes || []).length ? "wash" : "check",
+  washDate: "",
+  washMsg: null,
+  showAllWashes: false,
   detailId: null,
   guideId: null,
   draft: { name: "", category: "conditioner", touched: false, ingredients: "", result: null, saved: false, message: "", busy: false },
@@ -41,6 +44,7 @@ restoreDraft();
 
 // ---------- views ----------
 const ICONS = {
+  wash: '<path d="M12 3s6 6.5 6 11a6 6 0 01-12 0c0-4.5 6-11 6-11z"/><path d="M9.5 15a2.5 2.5 0 002.5 2.5"/>',
   check: '<path d="M5 13l4 4L19 7"/><circle cx="12" cy="12" r="10"/>',
   products: '<path d="M8 6h12M8 12h12M8 18h12M3 6h.01M3 12h.01M3 18h.01"/>',
   foryou: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 17l.7 1.8L21.5 19.5l-1.8.7L19 22l-.7-1.8-1.8-.7 1.8-.7z"/>',
@@ -48,7 +52,7 @@ const ICONS = {
   hair: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/>',
 };
 function tabsHTML() {
-  const t = [["check", "Check"], ["products", "My Products"], ["foryou", "For You"], ["hair", "My Hair"], ["guide", "Guide"]];
+  const t = [["wash", "Wash"], ["check", "Check"], ["products", "My Products"], ["foryou", "For You"], ["hair", "My Hair"], ["guide", "Guide"]];
   return t.map(([id, label]) => `<button data-action="tab" data-tab="${id}" ${ui.tab === id ? 'aria-current="page"' : ""}><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[id]}</svg>${label}</button>`).join("");
 }
 
@@ -228,10 +232,79 @@ function guideView() {
   return h;
 }
 
+// ---------- wash tracker ----------
+const prettyDate = (key) => new Date(key + "T00:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+function ago(key) {
+  const n = E.daysBetween(key, E.dateKey());
+  return n <= 0 ? "today" : n === 1 ? "yesterday" : `${n} days ago`;
+}
+function hairCheckHTML(analysed) {
+  const hc = store.get().hairCheck, info = hc && E.HAIR_FEEL[hc.kind];
+  let h = `<h2>How does your hair feel?</h2><div class="card" data-tour="wash-feel"><div class="row" style="flex-wrap:wrap">
+    <button class="secondary" data-action="feel" data-kind="protein" ${hc?.kind === "protein" ? 'aria-pressed="true"' : ""}>Stiff or brittle</button>
+    <button class="secondary" data-action="feel" data-kind="moisture" ${hc?.kind === "moisture" ? 'aria-pressed="true"' : ""}>Limp or mushy</button>
+    <button class="secondary" data-action="feel" data-kind="fine" ${!hc ? 'aria-pressed="true"' : ""}>Feels fine</button></div>`;
+  if (!info) return h + `<p class="muted small" style="margin:8px 0 0">Tell the app if your hair feels off and it will suggest what to change. <button class="linkbtn" data-action="guide" data-id="balance">Not sure which?</button></p></div>`;
+  const { use, pause } = E.hairFeelProducts(hc.kind, analysed);
+  const list = (items) => items.map((p) => `<button class="linkbtn" data-action="open" data-id="${esc(p.id)}" data-back="wash">${esc(p.name)}</button>`).join(", ");
+  h += `<h3 style="margin:14px 0 4px">${info.title}</h3><p class="muted small" style="margin:0 0 8px">Checked ${ago(hc.date)}. ${esc(info.signs)}</p>
+    <ol class="prose" style="margin:0 0 8px">${info.steps.map((t) => `<li>${esc(t)}</li>`).join("")}</ol>`;
+  h += use.length ? `<p style="margin:0 0 6px"><strong>From your saved products, lean on:</strong> ${list(use)}</p>` : `<p class="muted small" style="margin:0 0 6px">None of your saved products fit yet. See the For You tab for ideas.</p>`;
+  if (pause.length) h += `<p style="margin:0 0 6px"><strong>Pause for now:</strong> ${list(pause)}</p>`;
+  h += `<p class="muted small" style="margin:8px 0 0">If your hair is breaking a lot, shedding, or your scalp is sore or very flaky, see a hairdresser or doctor. <button class="linkbtn" data-action="guide" data-id="balance">Read more</button></p></div>`;
+  return h;
+}
+function washView() {
+  const st = store.get(), list = E.sortWashes(st.washes || []);
+  const today = E.dateKey(), next = E.nextWash(list), last = list[0], reset = E.resetStatus(list, today);
+  if (!ui.washDate) ui.washDate = today;
+  let h = `<h1>Wash Tracker</h1>`;
+  if (ui.washMsg) h += `<div class="card banner" role="status"><span>${esc(ui.washMsg.text)}</span> <button class="linkbtn" data-action="undo-wash">Undo</button></div>`;
+
+  h += `<div class="card wash-next" data-tour="wash-next"><div class="muted small">Up next</div><div class="wash-big">${E.WASH_NAMES[next]}</div>
+    <p style="margin:0 0 6px">${esc(E.WASH_BLURB[next])}</p>
+    <p class="muted small" style="margin:0 0 12px">${last ? `Last wash: ${E.WASH_NAMES[last.wash]}, ${ago(last.date)} (${esc(prettyDate(last.date))}).` : "Nothing logged yet. Wash 1 is the start of the cycle."}</p>
+    <button class="block" data-action="log-wash" data-wash="${next}">I did ${E.WASH_NAMES[next]}</button>
+    <label for="washdate" class="small" style="margin-top:12px">Date</label>
+    <input type="date" id="washdate" data-field="washdate" value="${esc(ui.washDate)}" max="${today}"></div>`;
+
+  if (reset.due) {
+    h += `<div class="card banner" data-tour="wash-reset"><strong>Time for a Wash 0?</strong><p class="muted" style="margin:4px 0 8px">${reset.never ? "You haven't logged a reset yet." : `Your last reset was ${reset.days} days ago.`} A chelating wash every couple of months clears build-up. Afterwards, go straight to Wash 2.</p>
+      <button class="secondary" data-action="log-wash" data-wash="wash0">I did Wash 0</button></div>`;
+  }
+
+  const analysed = st.products.map((p) => ({ ...analysisOf(p), id: p.id, name: p.name }));
+  h += `<h2>Use these for ${E.WASH_NAMES[next]}</h2><div class="card" data-tour="wash-products">`;
+  const hc = st.hairCheck, paused = new Set(hc ? E.hairFeelProducts(hc.kind, analysed).pause.map((p) => p.id) : []);
+  for (const slot of E.productsForWash(next, analysed)) {
+    slot.items = slot.items.filter((p) => !paused.has(p.id));
+    h += `<p style="margin:0 0 4px"><strong>${slot.label}</strong></p>`;
+    h += slot.items.length
+      ? slot.items.map((p) => `<p style="margin:0 0 10px"><button class="linkbtn" data-action="open" data-id="${esc(p.id)}" data-back="wash">${esc(p.name)}</button></p>`).join("")
+      : `<p class="muted small" style="margin:0 0 10px">None saved yet. <button class="linkbtn" data-action="tab" data-tab="foryou">See ideas</button></p>`;
+  }
+  if (paused.size) h += `<p class="muted small" style="margin:0">Some products are hidden while you rebalance your hair (see below).</p>`;
+  h += `</div>`;
+
+  h += hairCheckHTML(analysed);
+
+  h += `<h2>Did a different wash?</h2><div class="card"><div class="row" style="flex-wrap:wrap">${["wash0", "wash1", "wash2", "wash3"].map((w) => `<button class="secondary" data-action="log-wash" data-wash="${w}">${E.WASH_NAMES[w]}</button>`).join("")}</div>
+    <p class="muted small" style="margin:8px 0 0">Logs it for the date above, and the next wash follows on from it.</p></div>`;
+
+  h += `<h2>History</h2>`;
+  if (!list.length) h += `<div class="card"><p class="muted" style="margin:0">Your washes will show up here.</p></div>`;
+  else {
+    const shown = ui.showAllWashes ? list : list.slice(0, 8);
+    h += `<div class="card">${shown.map((w) => `<div class="item"><span><strong>${E.WASH_NAMES[w.wash]}</strong><br><span class="muted small">${esc(prettyDate(w.date))} \u00b7 ${ago(w.date)}</span></span><button class="linkbtn" data-action="del-wash" data-id="${esc(w.id)}" aria-label="Remove ${E.WASH_NAMES[w.wash]} on ${esc(prettyDate(w.date))}">Remove</button></div>`).join("")}</div>`;
+    if (list.length > 8) h += `<button class="block secondary" data-action="toggle-washes">${ui.showAllWashes ? "Show fewer" : `Show all ${list.length}`}</button>`;
+  }
+  return h;
+}
+
 function render() {
   const app = document.getElementById("app");
   const scroll = window.scrollY;
-  app.innerHTML = { check: checkView, products: productsView, foryou: forYouView, hair: hairView, guide: guideView }[ui.tab]();
+  app.innerHTML = { wash: washView, check: checkView, products: productsView, foryou: forYouView, hair: hairView, guide: guideView }[ui.tab]();
   document.getElementById("tabs").innerHTML = tabsHTML();
   window.scrollTo(0, scroll);
 }
@@ -284,7 +357,7 @@ document.addEventListener("click", (e) => {
   const el = e.target.closest("[data-action]");
   if (!el) return;
   const a = el.dataset.action, d = ui.draft, st = store.get();
-  if (a === "tab") { ui.tab = el.dataset.tab; ui.detailId = null; ui.guideId = null; ui.confirmDelete = false; ui.quiz = null; render(); window.scrollTo(0, 0); }
+  if (a === "tab") { ui.tab = el.dataset.tab; ui.detailId = null; ui.guideId = null; ui.confirmDelete = false; ui.quiz = null; ui.washMsg = null; render(); window.scrollTo(0, 0); }
   else if (a === "check") {
     if (!d.ingredients.trim()) { d.message = "Paste an ingredient list first."; d.result = null; }
     else { d.result = E.analyze(d.ingredients, d.category, st.profile); d.saved = false; d.message = ""; }
@@ -292,14 +365,26 @@ document.addEventListener("click", (e) => {
   } else if (a === "save") {
     st.products.unshift({ id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()), name: d.name.trim() || "Untitled product", category: d.category, ingredients: d.ingredients, link: null });
     store.save(); d.saved = true; render();
-  } else if (a === "tour") startTour(el.dataset.id, tourHooks);
+  } else if (a === "log-wash") {
+    const date = ui.washDate && ui.washDate <= E.dateKey() ? ui.washDate : E.dateKey();
+    const entry = { id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()), date, wash: el.dataset.wash, at: Date.now() };
+    (st.washes ||= []).push(entry); store.save();
+    ui.washMsg = { id: entry.id, text: `Logged ${E.WASH_NAMES[entry.wash]} for ${prettyDate(date)}.` };
+    ui.washDate = ""; render(); window.scrollTo(0, 0);
+  } else if (a === "undo-wash") {
+    st.washes = (st.washes || []).filter((w) => w.id !== ui.washMsg?.id); store.save(); ui.washMsg = null; render();
+  } else if (a === "del-wash") {
+    st.washes = (st.washes || []).filter((w) => w.id !== el.dataset.id); store.save(); ui.washMsg = null; render();
+  } else if (a === "toggle-washes") { ui.showAllWashes = !ui.showAllWashes; render(); }
+  else if (a === "feel") { st.hairCheck = el.dataset.kind === "fine" ? null : { kind: el.dataset.kind, date: E.dateKey() }; store.save(); render(); }
+  else if (a === "tour") startTour(el.dataset.id, tourHooks);
   else if (a === "example-pass") runExample("pass");
   else if (a === "example-fail") runExample("fail");
   else if (a === "dismiss-banner") { st.seenTour = true; store.save(); render(); }
   else if (a === "guide") { ui.tab = "guide"; ui.guideId = el.dataset.id; render(); window.scrollTo(0, 0); }
   else if (a === "check-update") { ui.updateMsg = "Checking…"; render(); checkForUpdate(true); }
   else if (a === "guide-back") { ui.guideId = null; render(); window.scrollTo(0, 0); }
-  else if (a === "open") { ui.detailId = el.dataset.id; ui.confirmDelete = false; render(); window.scrollTo(0, 0); }
+  else if (a === "open") { if (el.dataset.back === "wash") ui.tab = "products"; ui.detailId = el.dataset.id; ui.confirmDelete = false; render(); window.scrollTo(0, 0); }
   else if (a === "back") { ui.detailId = null; ui.confirmDelete = false; render(); }
   else if (a === "delete") {
     if (!ui.confirmDelete) { ui.confirmDelete = true; render(); return; }
@@ -316,6 +401,7 @@ document.addEventListener("click", (e) => {
 document.addEventListener("input", (e) => {
   const f = e.target.dataset.field, d = ui.draft, st = store.get();
   if (!f) return;
+  if (f === "washdate") { ui.washDate = e.target.value; return; }
   if (f === "name" || f === "ingredients") queueMicrotask(saveDraft);
   if (f === "name") { d.name = e.target.value; if (!d.touched) { d.category = E.inferCategory(d.name); const sel = document.getElementById("cat"); if (sel) sel.value = d.category; } }
   else if (f === "ingredients") d.ingredients = e.target.value;

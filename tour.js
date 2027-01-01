@@ -13,6 +13,7 @@ export const TOURS = {
       { tab: "check", target: ".photo-btn", title: "Or use a photo", text: "You can also take a photo of the label and the app will try to read it. Always look over the text it finds." },
       { tab: "check", target: '[data-action="example-pass"]', title: "Not sure yet? Try an example", text: "These fill in made-up ingredient lists so you can see how a good product and a not-so-good one look. Tap one now if you like." },
       { tab: "check", target: '[data-action="check"]', title: "Check it", text: "Tap here to get the verdict." },
+      { tab: "check", target: '#tabs [data-tab="wash"]', title: "Wash", text: "Keeps track of which wash you're on, what to use, and how your hair feels. Tap a button after each wash." },
       { tab: "check", target: '#tabs [data-tab="products"]', title: "My Products", text: "Save products you use. They're sorted by which wash they're for." },
       { tab: "check", target: '#tabs [data-tab="hair"]', title: "My Hair", text: "A short quiz that tunes the verdicts to your hair. For example, fine hair is stricter about heavy oils." },
       { tab: "check", target: '#tabs [data-tab="foryou"]', title: "For You", text: "Shows what your routine is missing, plus products that fit." },
@@ -51,6 +52,16 @@ export const TOURS = {
       { tab: "products", target: '[data-tour="first-group"]', title: "Groups", text: "A product can appear in more than one group, for example a shampoo that works as Wash 0 and Wash 1.", optional: true },
       { tab: "products", target: '[data-tour="first-product"]', title: "Open a product", text: "Tap a product to see its verdict, rename it, change its type or delete it.", optional: true },
       { tab: "products", title: "Nothing here yet?", text: "Check a product on the Check tab and tap Save, or save one from the For You tab." },
+    ],
+  },
+  wash: {
+    title: "Wash tracker",
+    minutes: "under a minute",
+    steps: [
+      { tab: "wash", target: '[data-tour="wash-next"]', title: "Up next", text: "This shows which wash is due. Tap the button after you wash and the app moves to the next one. Change the date if you forgot to log it." },
+      { tab: "wash", target: '[data-tour="wash-products"]', title: "What to use", text: "Your saved products that fit this wash. Save products from the Check tab and they'll show up here." },
+      { tab: "wash", target: '[data-tour="wash-feel"]', title: "How does your hair feel?", text: "If your hair feels stiff and brittle, or limp and mushy, tell the app. It suggests what to change and which of your products to use or pause." },
+      { tab: "wash", target: '[data-tour="wash-reset"]', title: "Wash 0 reminder", text: "When a reset is due, a reminder appears here.", optional: true },
     ],
   },
   foryou: {
@@ -97,7 +108,7 @@ export function startTour(id, hooks) {
     let left = Math.min(Math.max(12, r.left + r.width / 2 - cw / 2), window.innerWidth - cw - 12);
     card.style.cssText = `left:${left}px;top:${top}px;width:${cw}px;transform:none`;
   }
-  function show(n) {
+  function show(n, dir = 1) {
     i = n;
     const s = steps[i];
     if (s.tab && hooks.getTab() !== s.tab) hooks.goTab(s.tab);
@@ -107,8 +118,10 @@ export function startTour(id, hooks) {
     if (need && applied !== need) { applied = need; hooks.run(need); }
     requestAnimationFrame(() => {
       let el = s.target ? document.querySelector(s.target) : null;
-      if (!el && s.optional) { // skip steps whose target isn't on screen
-        if (i < steps.length - 1) return show(i + 1);
+      if (!el && s.optional) { // skip steps whose target isn't on screen, in whichever direction we were heading
+        if (dir < 0 && i > 0) return show(i - 1, -1);
+        if (dir > 0 && i < steps.length - 1) return show(i + 1, 1);
+        if (dir > 0) return finish(true);
       }
       q(".tour-count").textContent = `${i + 1} of ${steps.length}`;
       q("#tour-title").textContent = s.title;
@@ -122,8 +135,8 @@ export function startTour(id, hooks) {
     });
   }
   const finish = (completed) => { endTour(); hooks.onEnd?.(completed); };
-  q(".tour-next").addEventListener("click", () => (i >= steps.length - 1 ? finish(true) : show(i + 1)));
-  q(".tour-back").addEventListener("click", () => i > 0 && show(i - 1));
+  q(".tour-next").addEventListener("click", () => (i >= steps.length - 1 ? finish(true) : show(i + 1, 1)));
+  q(".tour-back").addEventListener("click", () => i > 0 && show(i - 1, -1));
   q(".tour-x").addEventListener("click", () => finish(false));
   const onKey = (e) => {
     if (e.key === "Escape") finish(false);

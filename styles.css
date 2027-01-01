@@ -104,3 +104,9 @@ dl.gloss { margin: 0; } dl.gloss dt { font-weight: 700; margin-top: 10px; } dl.g
 .update-card { pointer-events: auto; max-width: 640px; margin: 0 auto; display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap;
   background: var(--card); border: 1px solid var(--accent); border-radius: 14px; padding: 12px 14px; box-shadow: 0 8px 30px rgba(0,0,0,.25); font-size: 15px; }
 .update-card button { padding: 8px 14px; }
+
+/* wash tracker */
+.wash-big { font-size: 34px; font-weight: 800; line-height: 1.1; margin: 2px 0 6px; }
+.card.banner button.linkbtn { margin-left: 6px; }
+#tabs button { min-width: 0; }
+button[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 1px; font-weight: 700; }

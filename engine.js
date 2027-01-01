@@ -271,3 +271,96 @@ export function recommend(profile, products) {
   if (recs.length === 1) recs.unshift({ id: "all-set", title: "Your routine is covered", detail: "You have an approved product for every wash." });
   return recs;
 }
+
+// ---------- wash tracker ----------
+// Tracked washes are wash0..wash3. Products only distinguish wash0, wash1 and wash23.
+
+export const WASH_NAMES = { wash0: "Wash 0", wash1: "Wash 1", wash2: "Wash 2", wash3: "Wash 3" };
+export const WASH_BLURB = {
+  wash0: STAGES.wash0.blurb,
+  wash1: STAGES.wash1.blurb,
+  wash2: STAGES.wash23.blurb,
+  wash3: STAGES.wash23.blurb,
+};
+export const productStage = (wash) => (wash === "wash2" || wash === "wash3" ? "wash23" : wash);
+
+// The slots (shampoo, conditioner...) that make up each wash.
+export const WASH_SLOTS = {
+  wash0: [["cleanser", "Chelating shampoo"]],
+  wash1: [["cleanser", "Sulfate shampoo"], ["deepConditioner", "Deep conditioner"]],
+  wash2: [["cleanser", "Gentle shampoo"], ["conditioner", "Conditioner"]],
+  wash3: [["cleanser", "Gentle shampoo"], ["conditioner", "Conditioner"]],
+};
+
+/** Local calendar date as YYYY-MM-DD. */
+export function dateKey(d = new Date()) {
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+export function daysBetween(fromKey, toKey) {
+  const a = new Date(fromKey + "T00:00:00"), b = new Date(toKey + "T00:00:00");
+  return Math.round((b - a) / 86400000);
+}
+/** Newest first (by date, then by when it was logged). */
+export function sortWashes(list) {
+  return [...list].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : (b.at || 0) - (a.at || 0)));
+}
+/** Rotation: 1 -> 2 -> 3 -> 1. After a Wash 0 reset, skip to Wash 2. Nothing logged yet: start at Wash 1. */
+export function nextWash(history) {
+  const last = sortWashes(history)[0]?.wash;
+  if (!last) return "wash1";
+  return { wash0: "wash2", wash1: "wash2", wash2: "wash3", wash3: "wash1" }[last];
+}
+/** Suggest a Wash 0 reset about every 2 months, or after a few washes if one has never been done. */
+export function resetStatus(history, today = dateKey(), intervalDays = 60) {
+  const sorted = sortWashes(history);
+  const last0 = sorted.find((w) => w.wash === "wash0");
+  if (last0) {
+    const days = daysBetween(last0.date, today);
+    return { due: days >= intervalDays, days, never: false };
+  }
+  return { due: sorted.length >= 3, days: null, never: true };
+}
+/** Saved products that fit a wash, grouped by slot. */
+export function productsForWash(wash, analysedProducts) {
+  const stage = productStage(wash);
+  return WASH_SLOTS[wash].map(([category, label]) => ({
+    label,
+    items: analysedProducts.filter((p) => p.category === category && p.verdict !== VERDICT.notApproved && p.stages.includes(stage)),
+  }));
+}
+
+// ---------- hair check-in: too much protein / too much moisture ----------
+export const HAIR_FEEL = {
+  protein: {
+    title: "Too much protein",
+    signs: "Hair feels stiff, rough or straw-like, looks dull, and snaps or breaks with little stretch.",
+    steps: [
+      "Pause products with medium or high protein for the next few washes.",
+      "In Wash 1, use a deep conditioner with no protein, and leave it on a little longer.",
+      "In Washes 2 and 3, use a conditioner with no or only trace protein.",
+      "Go easy on heat and rough towel-drying while your hair recovers.",
+      "If you think product build-up is adding to it, do a Wash 0, then carry on with Wash 2.",
+      "Give it two to three washes before judging, then check in again.",
+    ],
+  },
+  moisture: {
+    title: "Too much moisture",
+    signs: "Hair feels limp, mushy or gummy, stretches a lot and stays stretched, and won't hold a style.",
+    steps: [
+      "Swap your richest conditioner or mask for one with some protein (low or medium).",
+      "Use a little less conditioner, and rinse it out well.",
+      "Skip extra oils and heavy leave-ins for a few washes.",
+      "If your hair feels coated, do a Wash 0, then carry on with Wash 2.",
+      "Give it two to three washes before judging, then check in again.",
+    ],
+  },
+};
+/** Saved products to lean on and to pause, based on their protein level. */
+export function hairFeelProducts(kind, analysed) {
+  const ok = analysed.filter((p) => p.verdict !== VERDICT.notApproved);
+  if (kind === "protein") {
+    return { use: ok.filter((p) => p.proteinLevel <= 1), pause: ok.filter((p) => p.proteinLevel >= 3) };
+  }
+  return { use: ok.filter((p) => p.proteinLevel >= 2), pause: ok.filter((p) => p.category === "deepConditioner" && p.proteinLevel <= 1) };
+}

@@ -72,3 +72,46 @@ if (process.argv[2] !== "parity") {
   assert.ok(GLOSSARY.every(([t, d]) => t && d));
   console.log(`${GUIDES.length} guides, ${Object.keys(TOURS).length} tours, ${GLOSSARY.length} glossary terms OK`);
 }
+
+// Wash tracker
+if (process.argv[2] !== "parity") {
+  const W = (date, wash, at = 0) => ({ date, wash, at });
+  assert.equal(E.nextWash([]), "wash1");
+  assert.equal(E.nextWash([W("2026-01-01", "wash1")]), "wash2");
+  assert.equal(E.nextWash([W("2026-01-01", "wash1"), W("2026-01-08", "wash2")]), "wash3");
+  assert.equal(E.nextWash([W("2026-01-01", "wash3")]), "wash1");
+  assert.equal(E.nextWash([W("2026-01-01", "wash2"), W("2026-01-08", "wash0")]), "wash2", "reset skips to wash 2");
+  assert.equal(E.nextWash([W("2026-01-08", "wash1", 2), W("2026-01-08", "wash3", 1)]), "wash2", "same day: latest log wins");
+  assert.equal(E.daysBetween("2026-01-01", "2026-01-08"), 7);
+  assert.equal(E.daysBetween("2026-03-07", "2026-03-09"), 2, "across a DST change");
+  assert.equal(E.dateKey(new Date(2026, 0, 5)), "2026-01-05");
+  assert.deepEqual(E.resetStatus([], "2026-01-10"), { due: false, days: null, never: true });
+  assert.equal(E.resetStatus([W("a", "wash1"), W("b", "wash2"), W("c", "wash3")].map((w, i) => ({ ...w, date: `2026-01-0${i + 1}` })), "2026-01-10").due, true);
+  assert.equal(E.resetStatus([W("2026-01-01", "wash0")], "2026-02-15").due, false);
+  assert.equal(E.resetStatus([W("2026-01-01", "wash0")], "2026-03-05").due, true);
+  const prods = [
+    { name: "A", category: "cleanser", verdict: 0, stages: ["wash23"] },
+    { name: "B", category: "conditioner", verdict: 1, stages: ["wash23"] },
+    { name: "C", category: "conditioner", verdict: 2, stages: [] },
+    { name: "D", category: "deepConditioner", verdict: 0, stages: ["wash1"] },
+  ];
+  const w2 = E.productsForWash("wash2", prods);
+  assert.deepEqual(w2.map((s) => s.items.map((p) => p.name)), [["A"], ["B"]]);
+  assert.deepEqual(E.productsForWash("wash1", prods).map((s) => s.items.map((p) => p.name)), [[], ["D"]]);
+  console.log("wash tracker tests passed");
+}
+
+{
+  const ps = [
+    { name: "A", verdict: 0, category: "conditioner", proteinLevel: 0 },
+    { name: "B", verdict: 0, category: "deepConditioner", proteinLevel: 4 },
+    { name: "C", verdict: 1, category: "deepConditioner", proteinLevel: 1 },
+    { name: "D", verdict: 2, category: "conditioner", proteinLevel: 0 },
+    { name: "E", verdict: 0, category: "conditioner", proteinLevel: 2 },
+  ];
+  const n = (l) => l.map((p) => p.name).join("");
+  const pr = E.hairFeelProducts("protein", ps), mo = E.hairFeelProducts("moisture", ps);
+  assert.equal(n(pr.use), "AC"); assert.equal(n(pr.pause), "B");
+  assert.equal(n(mo.use), "BE"); assert.equal(n(mo.pause), "C");
+  console.log("hair check-in tests passed");
+}

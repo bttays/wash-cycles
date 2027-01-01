@@ -1,4 +1,5 @@
 import * as E from "./engine.js";
+import { APP_VERSION } from "./version.js";
 import { GUIDES, GLOSSARY } from "./guides.js";
 import { startTour, endTour, TOURS } from "./tour.js";
 
@@ -17,6 +18,9 @@ const store = (() => {
 })();
 
 let suggestions = [];
+const DRAFT_KEY = "washcycles.draft";
+function saveDraft() { try { const { name, category, touched, ingredients } = ui.draft; sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ name, category, touched, ingredients })); } catch {} }
+function restoreDraft() { try { Object.assign(ui.draft, JSON.parse(sessionStorage.getItem(DRAFT_KEY)) || {}); } catch {} }
 fetch("suggestions.json").then((r) => r.json()).then((j) => { suggestions = j; render(); }).catch(() => {});
 
 // ---------- state ----------
@@ -32,6 +36,8 @@ const ui = {
 const analysisOf = (p) => E.analyze(p.ingredients, p.category, store.get().profile);
 const sugAnalysis = (s) => E.analyze(s.ingredients, s.category, store.get().profile);
 const sugName = (s) => `${s.brand} ${s.name}`;
+
+restoreDraft();
 
 // ---------- views ----------
 const ICONS = {
@@ -217,6 +223,7 @@ function guideView() {
   let h = `<h1>Guide</h1><h2>Tours</h2><div class="card">${Object.entries(TOURS).map(([id, t]) => `<div class="item"><span><span class="t">${esc(t.title)}</span><br><span class="muted small">${esc(t.minutes)}</span></span><button style="padding:8px 14px" data-action="tour" data-id="${id}">Start</button></div>`).join("")}</div>`;
   h += `<h2>How-to guides</h2><div class="card">${GUIDES.map((g) => `<div class="item"><button class="main" data-action="guide" data-id="${g.id}"><span><span class="t">${esc(g.title)}</span><span class="muted small">${esc(g.summary)}</span></span></button><span aria-hidden="true" class="muted">\u203a</span></div>`).join("")}</div>`;
   h += `<h2>Glossary</h2><div class="card"><dl class="gloss">${GLOSSARY.map(([t, d]) => `<dt>${esc(t)}</dt><dd>${esc(d)}</dd>`).join("")}</dl></div>`;
+  h += `<h2>About</h2><div class="card"><p class="muted small" style="margin:0 0 8px">Version ${esc(APP_VERSION)}. ${esc(ui.updateMsg || "")}</p><button class="secondary" data-action="check-update">Check for updates</button></div>`;
   h += `<p class="muted small">Unofficial helper, not medical advice.</p>`;
   return h;
 }
@@ -290,6 +297,7 @@ document.addEventListener("click", (e) => {
   else if (a === "example-fail") runExample("fail");
   else if (a === "dismiss-banner") { st.seenTour = true; store.save(); render(); }
   else if (a === "guide") { ui.tab = "guide"; ui.guideId = el.dataset.id; render(); window.scrollTo(0, 0); }
+  else if (a === "check-update") { ui.updateMsg = "Checking…"; render(); checkForUpdate(true); }
   else if (a === "guide-back") { ui.guideId = null; render(); window.scrollTo(0, 0); }
   else if (a === "open") { ui.detailId = el.dataset.id; ui.confirmDelete = false; render(); window.scrollTo(0, 0); }
   else if (a === "back") { ui.detailId = null; ui.confirmDelete = false; render(); }
@@ -308,6 +316,7 @@ document.addEventListener("click", (e) => {
 document.addEventListener("input", (e) => {
   const f = e.target.dataset.field, d = ui.draft, st = store.get();
   if (!f) return;
+  if (f === "name" || f === "ingredients") queueMicrotask(saveDraft);
   if (f === "name") { d.name = e.target.value; if (!d.touched) { d.category = E.inferCategory(d.name); const sel = document.getElementById("cat"); if (sel) sel.value = d.category; } }
   else if (f === "ingredients") d.ingredients = e.target.value;
   else if (f === "pname" || f === "pcat") {
@@ -320,7 +329,7 @@ document.addEventListener("change", (e) => {
   const f = e.target.dataset.field, a = e.target.dataset.action, d = ui.draft;
   if (a === "photo" && e.target.files[0]) { readPhoto(e.target.files[0]); e.target.value = ""; return; }
   if (!f) return;
-  if (f === "category") { d.category = e.target.value; d.touched = true; d.result = null; render(); }
+  if (f === "category") { d.category = e.target.value; d.touched = true; d.result = null; saveDraft(); render(); }
   else if (f.startsWith("q-")) {
     const q = ui.quiz;
     if (f === "q-weighed") q.oftenWeighedDown = e.target.checked;
@@ -331,4 +340,56 @@ document.addEventListener("change", (e) => {
 });
 
 render();
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+
+// ---------- updates ----------
+// 1. The service worker notices a new version and downloads it quietly.
+// 2. If the app was only just opened and untouched, we switch to it straight away.
+// 3. Otherwise a banner asks. 4. If the worker didn't notice at all, version.json catches it.
+const updateEl = document.getElementById("update");
+let reg = null, refreshing = false, touched = false;
+["pointerdown", "keydown", "input"].forEach((ev) => addEventListener(ev, () => { touched = true; }, { capture: true, passive: true }));
+
+function showBanner(apply, message) {
+  updateEl.hidden = false;
+  updateEl.innerHTML = `<div class="update-card" role="status"><span>${esc(message)}</span><span class="row" style="margin:0"><button data-u="now">Update</button><button class="secondary" data-u="later">Later</button></span></div>`;
+  updateEl.querySelector('[data-u="now"]').onclick = () => { updateEl.querySelector('[data-u="now"]').disabled = true; apply(); };
+  updateEl.querySelector('[data-u="later"]').onclick = () => { updateEl.hidden = true; };
+}
+function applyWaiting(w) { refreshing = true; w.postMessage({ type: "SKIP_WAITING" }); setTimeout(() => location.reload(), 4000); }
+async function hardRefresh() {
+  refreshing = true;
+  try { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); for (const k of await caches.keys()) await caches.delete(k); } catch {}
+  location.reload();
+}
+function onWaiting(w) {
+  if (!touched && performance.now() < 15000) applyWaiting(w);
+  else showBanner(() => applyWaiting(w), "A new version of Wash Cycles is ready. Your saved products and quiz answers are kept.");
+}
+async function checkForUpdate(manual = false) {
+  try { await reg?.update(); } catch {}
+  try {
+    const { version } = await (await fetch("version.json?" + Date.now(), { cache: "no-store" })).json();
+    if (version === APP_VERSION) { if (manual) { ui.updateMsg = "You're up to date."; if (ui.tab === "guide") render(); } return; }
+    if (reg?.waiting) { onWaiting(reg.waiting); return; }
+    // The worker hasn't picked it up yet. Give it a few seconds, then offer a manual refresh.
+    setTimeout(() => { if (updateEl.hidden && !refreshing) showBanner(hardRefresh, "A new version of Wash Cycles is available."); }, manual ? 0 : 5000);
+  } catch { if (manual) { ui.updateMsg = "Couldn't check (are you offline?)."; if (ui.tab === "guide") render(); } }
+}
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("sw.js").then((r) => {
+    reg = r;
+    if (r.waiting && navigator.serviceWorker.controller) onWaiting(r.waiting);
+    r.addEventListener("updatefound", () => {
+      const w = r.installing;
+      w.addEventListener("statechange", () => { if (w.state === "installed" && navigator.serviceWorker.controller) onWaiting(w); });
+    });
+    checkForUpdate();
+  }).catch(() => {});
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (refreshing) location.reload(); });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkForUpdate(); });
+  addEventListener("online", () => checkForUpdate());
+  setInterval(checkForUpdate, 30 * 60 * 1000);
+} else {
+  checkForUpdate();
+}

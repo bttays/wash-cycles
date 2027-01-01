@@ -97,3 +97,10 @@ dl.gloss { margin: 0; } dl.gloss dt { font-weight: 700; margin-top: 10px; } dl.g
 .tour-nav button { flex: 1; }
 .tour-nav [hidden] { display: none; }
 @media (prefers-reduced-motion: reduce) { .tour-spot { transition: none; } }
+
+/* update banner */
+#update { position: fixed; left: 0; right: 0; bottom: calc(64px + env(safe-area-inset-bottom)); z-index: 90; padding: 0 12px; pointer-events: none; }
+#update[hidden] { display: none; }
+.update-card { pointer-events: auto; max-width: 640px; margin: 0 auto; display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  background: var(--card); border: 1px solid var(--accent); border-radius: 14px; padding: 12px 14px; box-shadow: 0 8px 30px rgba(0,0,0,.25); font-size: 15px; }
+.update-card button { padding: 8px 14px; }
